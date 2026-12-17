@@ -297,7 +297,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'ubah_st
             'UPDATE_RESERVASI_' . strtoupper($statusBaru),
             (string) $idResTarget,
             'Reservasi #' . $idResTarget . ' ("' .
-                $dataRes['judul_kegiatan'] . '") diubah menjadi ' . $statusBaru
+                $dataRes['judul_kegiatan'] . '") diubah menjadi ' . $statusBaru .
+                ($catatanVal !== null ? ' (' . $catatanVal . ')' : '')
         );
 
         $_SESSION['flash_success'] = 'Status reservasi "' .
@@ -329,10 +330,12 @@ $qLab = mysqli_query(
 );
 
 $daftarLab = [];
+$kapasitasByLab = [];
 
 if ($qLab) {
     while ($row = mysqli_fetch_assoc($qLab)) {
         $daftarLab[] = $row;
+        $kapasitasByLab[(int) $row['id']] = (int) $row['kapasitas'];
     }
 }
 
@@ -379,7 +382,7 @@ if ($resReservasi) {
 $pageTitle = 'Jadwal & Reservasi — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Jadwal & Reservasi';
 $pageSubtitle = 'Kalender praktikum, pengajuan peminjaman ruangan, dan deteksi bentrok otomatis';
-$activeNav = 'jadwal_reservasi.php';
+$activeNav = 'jadwal_reservasi';
 
 $extraStyles = <<<'CSS'
 @keyframes cardReveal {
@@ -428,6 +431,20 @@ $extraStyles = <<<'CSS'
     border-radius: .95rem;
     padding: .85rem 1rem;
     height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.kpi-icon-box {
+    width: 38px;
+    height: 38px;
+    border-radius: 0.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.02rem;
+    flex-shrink: 0;
 }
 
 .form-control,
@@ -441,6 +458,24 @@ $extraStyles = <<<'CSS'
 .form-select:focus {
     border-color: #059669;
     box-shadow: 0 0 0 .2rem rgba(5,150,105,.14);
+}
+
+.slot-chip {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 999px;
+    padding: 0.22rem 0.62rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.slot-chip:hover {
+    background: #ecfdf5;
+    border-color: #10b981;
+    color: #047857;
 }
 
 .applicant-pill {
@@ -505,36 +540,48 @@ require_once __DIR__ . '/layout_header.php';
 <div class="row g-3 mb-4 anim-reveal">
     <div class="col-6 col-xl-3">
         <div class="kpi-card">
-            <small class="text-muted fw-bold d-block" style="font-size:.68rem;">TOTAL AGENDA</small>
-            <div class="h5 fw-bold text-dark mb-0">
-                <?= count($daftarReservasi) ?> Jadwal
+            <span class="kpi-icon-box bg-dark-subtle text-dark"><i class="bi bi-calendar2-week"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size:.68rem;">TOTAL AGENDA</small>
+                <div class="h5 fw-bold text-dark mb-0">
+                    <?= count($daftarReservasi) ?> <span class="fs-6 fw-normal text-muted">Jadwal</span>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="col-6 col-xl-3">
         <div class="kpi-card">
-            <small class="text-muted fw-bold d-block" style="font-size:.68rem;">DISETUJUI</small>
-            <div class="h5 fw-bold text-success mb-0">
-                <?= $resDisetujui ?> Jadwal
+            <span class="kpi-icon-box bg-success-subtle text-success"><i class="bi bi-calendar2-check"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size:.68rem;">DISETUJUI</small>
+                <div class="h5 fw-bold text-success mb-0">
+                    <?= $resDisetujui ?> <span class="fs-6 fw-normal text-muted">Jadwal</span>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="col-6 col-xl-3">
         <div class="kpi-card">
-            <small class="text-muted fw-bold d-block" style="font-size:.68rem;">MENUNGGU VERIFIKASI</small>
-            <div class="h5 fw-bold text-warning-emphasis mb-0">
-                <?= $resMenunggu ?> Jadwal
+            <span class="kpi-icon-box bg-warning-subtle text-warning-emphasis"><i class="bi bi-hourglass-split"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size:.68rem;">MENUNGGU VERIFIKASI</small>
+                <div class="h5 fw-bold text-warning-emphasis mb-0">
+                    <?= $resMenunggu ?> <span class="fs-6 fw-normal text-muted">Jadwal</span>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="col-6 col-xl-3">
         <div class="kpi-card">
-            <small class="text-muted fw-bold d-block" style="font-size:.68rem;">DITOLAK / DIBATALKAN</small>
-            <div class="h5 fw-bold text-secondary mb-0">
-                <?= $resLainnya ?> Jadwal
+            <span class="kpi-icon-box bg-secondary-subtle text-secondary"><i class="bi bi-calendar2-x"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size:.68rem;">DITOLAK / DIBATALKAN</small>
+                <div class="h5 fw-bold text-secondary mb-0">
+                    <?= $resLainnya ?> <span class="fs-6 fw-normal text-muted">Jadwal</span>
+                </div>
             </div>
         </div>
     </div>
@@ -553,11 +600,16 @@ require_once __DIR__ . '/layout_header.php';
                 <input type="hidden" name="aksi" value="ajukan_reservasi">
 
                 <div class="mb-3">
-                    <label for="idLabTujuan" class="form-label fw-semibold small text-dark">
-                        Laboratorium Tujuan
-                    </label>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label for="idLabTujuan" class="form-label fw-semibold small text-dark mb-0">
+                            Laboratorium Tujuan
+                        </label>
+                        <span class="badge bg-success-subtle text-success rounded-pill" id="infoKapasitasLab" style="font-size: 0.7rem;">
+                            Kap. -
+                        </span>
+                    </div>
 
-                    <select name="id_lab" id="idLabTujuan" class="form-select py-2" required>
+                    <select name="id_lab" id="idLabTujuan" class="form-select py-2" onchange="sinkronKapasitasLab()" required>
                         <?php foreach ($daftarLab as $lab): ?>
                             <option value="<?= (int) $lab['id'] ?>">
                                 <?= htmlspecialchars($lab['nama_lab']) ?>
@@ -571,6 +623,12 @@ require_once __DIR__ . '/layout_header.php';
                     <label for="judulKegiatan" class="form-label fw-semibold small text-dark">
                         Nama Kegiatan / Mata Kuliah
                     </label>
+
+                    <div class="d-flex flex-wrap gap-1.5 mb-2">
+                        <button type="button" class="slot-chip" onclick="isiJudulCepat('Praktikum Basis Data')">Praktikum Basis Data</button>
+                        <button type="button" class="slot-chip" onclick="isiJudulCepat('Praktikum Pemrograman Web')">Pemrograman Web</button>
+                        <button type="button" class="slot-chip" onclick="isiJudulCepat('Bimbingan / Riset Lab')">Riset / Bimbingan</button>
+                    </div>
 
                     <input
                         type="text"
@@ -623,8 +681,23 @@ require_once __DIR__ . '/layout_header.php';
                             class="form-control py-2"
                             min="1"
                             value="15"
+                            oninput="cekPeringatanKapasitas()"
                             required
                         >
+                    </div>
+                </div>
+
+                <div id="peringatanKapasitas" class="alert alert-warning py-1.5 px-2.5 small rounded-3 d-none mb-2.5" style="font-size: 0.74rem;">
+                    <i class="bi bi-exclamation-circle me-1"></i> Jumlah peserta melebihi kapasitas ruangan yang dipilih.
+                </div>
+
+                <div class="mb-2">
+                    <span class="text-muted fw-semibold d-block mb-1.5" style="font-size: 0.72rem;">Pintasan Slot Jam:</span>
+                    <div class="d-flex flex-wrap gap-1.5">
+                        <button type="button" class="slot-chip" onclick="setSlotJam('08:00', '09:40')">08:00–09:40</button>
+                        <button type="button" class="slot-chip" onclick="setSlotJam('10:00', '11:40')">10:00–11:40</button>
+                        <button type="button" class="slot-chip" onclick="setSlotJam('13:00', '14:40')">13:00–14:40</button>
+                        <button type="button" class="slot-chip" onclick="setSlotJam('15:00', '16:40')">15:00–16:40</button>
                     </div>
                 </div>
 
@@ -688,11 +761,38 @@ require_once __DIR__ . '/layout_header.php';
                     </small>
                 </div>
 
-                <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-dark border px-3 py-2 rounded-pill fw-semibold">
+                    <?= count($daftarReservasi) ?> Agenda
+                </span>
+            </div>
+
+            <!-- PENCARIAN & FILTER -->
+            <div class="row g-2 mb-3">
+                <div class="col-sm-5">
+                    <input
+                        type="text"
+                        id="cariAgendaInput"
+                        class="form-control form-control-sm rounded-3"
+                        placeholder="Cari kegiatan / pengaju..."
+                        onkeyup="filterReservasi()"
+                    >
+                </div>
+                <div class="col-sm-4">
+                    <select
+                        id="filterLabRes"
+                        class="form-select form-select-sm rounded-3"
+                        onchange="filterReservasi()"
+                    >
+                        <option value="">Semua Lab</option>
+                        <?php foreach ($daftarLab as $lab): ?>
+                            <option value="<?= (int) $lab['id'] ?>"><?= htmlspecialchars($lab['kode_lab']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-sm-3">
                     <select
                         id="filterStatusRes"
                         class="form-select form-select-sm rounded-3"
-                        style="width:auto;"
                         onchange="filterReservasi()"
                     >
                         <option value="">Semua Status</option>
@@ -701,10 +801,6 @@ require_once __DIR__ . '/layout_header.php';
                         <option value="ditolak">Ditolak</option>
                         <option value="dibatalkan">Dibatalkan</option>
                     </select>
-
-                    <span class="badge bg-light text-dark border px-3 py-2 rounded-pill fw-semibold">
-                        <?= count($daftarReservasi) ?> Agenda
-                    </span>
                 </div>
             </div>
 
@@ -735,98 +831,104 @@ require_once __DIR__ . '/layout_header.php';
                                 (int) $res['id_pengaju'] === $idPengguna
                             )
                         );
+
+                        $searchAgenda = strtolower(
+                            $res['judul_kegiatan'] . ' ' .
+                            $res['kode_lab'] . ' ' .
+                            $res['nama_pengaju'] . ' ' .
+                            $res['jenis_kegiatan']
+                        );
                         ?>
 
                         <div
-                            class="agenda-card res-item d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3"
+                            class="agenda-card res-item"
                             data-status="<?= htmlspecialchars($stRes) ?>"
+                            data-lab="<?= (int) $res['id_lab'] ?>"
+                            data-search="<?= htmlspecialchars($searchAgenda) ?>"
                         >
-                            <div>
-                                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                                    <span class="badge bg-dark text-white rounded-2 px-2 py-1">
-                                        <?= htmlspecialchars($res['kode_lab']) ?>
-                                    </span>
+                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-start gap-3">
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <span class="badge bg-dark text-white rounded-2 px-2 py-1">
+                                            <?= htmlspecialchars($res['kode_lab']) ?>
+                                        </span>
 
-                                    <?= $badgeRes ?>
+                                        <?= $badgeRes ?>
 
-                                    <span class="badge bg-light text-secondary border rounded-pill px-2 py-1">
-                                        <?= ucfirst(htmlspecialchars($res['jenis_kegiatan'])) ?>
-                                    </span>
-                                </div>
-
-                                <h3 class="h6 fw-bold text-dark mb-1" style="font-size:.92rem;">
-                                    <?= htmlspecialchars($res['judul_kegiatan']) ?>
-                                </h3>
-
-                                <div class="text-muted mb-1" style="font-size:.78rem;">
-                                    <i class="bi bi-calendar3 me-1 text-success"></i>
-                                    <?= htmlspecialchars($res['tanggal_penggunaan']) ?>
-                                    &bull;
-                                    <?= htmlspecialchars($res['mulai']) ?>
-                                    &ndash;
-                                    <?= htmlspecialchars($res['selesai']) ?> WIB
-                                    &bull;
-                                    <?= (int) $res['jumlah_peserta'] ?> Peserta
-                                </div>
-
-                                <div class="text-muted" style="font-size:.74rem;">
-                                    Pengaju:
-                                    <?= htmlspecialchars($res['nama_pengaju']) ?>
-                                    (<?= ucfirst(htmlspecialchars($res['peran_pengaju'])) ?>)
-                                </div>
-
-                                <?php if (!empty($res['catatan_keputusan'])): ?>
-                                    <div class="text-info-emphasis mt-1" style="font-size:.74rem;">
-                                        <i class="bi bi-chat-left-text me-1"></i>
-                                        <?= htmlspecialchars($res['catatan_keputusan']) ?>
+                                        <span class="badge bg-light text-secondary border rounded-pill px-2 py-1">
+                                            <?= ucfirst(htmlspecialchars($res['jenis_kegiatan'])) ?>
+                                        </span>
                                     </div>
-                                <?php endif; ?>
+
+                                    <h3 class="h6 fw-bold text-dark mb-1" style="font-size:.92rem;">
+                                        <?= htmlspecialchars($res['judul_kegiatan']) ?>
+                                    </h3>
+
+                                    <div class="text-muted mb-1" style="font-size:.78rem;">
+                                        <i class="bi bi-calendar3 me-1 text-success"></i>
+                                        <?= htmlspecialchars($res['tanggal_penggunaan']) ?>
+                                        &bull;
+                                        <?= htmlspecialchars($res['mulai']) ?>
+                                        &ndash;
+                                        <?= htmlspecialchars($res['selesai']) ?> WIB
+                                        &bull;
+                                        <?= (int) $res['jumlah_peserta'] ?> Peserta
+                                    </div>
+
+                                    <div class="text-muted" style="font-size:.74rem;">
+                                        Pengaju:
+                                        <?= htmlspecialchars($res['nama_pengaju']) ?>
+                                        (<?= ucfirst(htmlspecialchars($res['peran_pengaju'])) ?>)
+                                    </div>
+
+                                    <?php if (!empty($res['catatan_keputusan'])): ?>
+                                        <div class="text-info-emphasis mt-1 bg-info-subtle bg-opacity-50 rounded-2 px-2 py-1" style="font-size:.74rem;">
+                                            <i class="bi bi-chat-left-text me-1"></i>
+                                            <?= htmlspecialchars($res['catatan_keputusan']) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="d-flex flex-wrap gap-2 flex-shrink-0">
+                                    <?php if ($bolehBatal): ?>
+                                        <form
+                                            action="jadwal_reservasi.php"
+                                            method="POST"
+                                            class="d-inline"
+                                            onsubmit="return confirm('Batalkan jadwal reservasi ini?');"
+                                        >
+                                            <input type="hidden" name="aksi" value="ubah_status_reservasi">
+                                            <input type="hidden" name="id_reservasi" value="<?= (int) $res['id'] ?>">
+                                            <input type="hidden" name="status_baru" value="dibatalkan">
+
+                                            <button type="submit" class="btn btn-light border btn-sm rounded-3 fw-semibold px-3 text-dark">
+                                                Batalkan
+                                            </button>
+                                        </form>
+                                    <?php endif; ?>
+                                </div>
                             </div>
 
-                            <div class="d-flex flex-wrap gap-2 flex-shrink-0">
-
-                                <?php if ($kelompokPeran === 'pengelola' && $stRes === 'menunggu'): ?>
-
-                                    <form action="jadwal_reservasi.php" method="POST" class="d-inline">
-                                        <input type="hidden" name="aksi" value="ubah_status_reservasi">
-                                        <input type="hidden" name="id_reservasi" value="<?= (int) $res['id'] ?>">
-                                        <input type="hidden" name="status_baru" value="disetujui">
-
-                                        <button type="submit" class="btn btn-success btn-sm rounded-3 fw-semibold px-3">
+                            <?php if ($kelompokPeran === 'pengelola' && $stRes === 'menunggu'): ?>
+                                <form action="jadwal_reservasi.php" method="POST" class="mt-2.5 pt-2 border-top d-flex flex-column flex-sm-row gap-2">
+                                    <input type="hidden" name="aksi" value="ubah_status_reservasi">
+                                    <input type="hidden" name="id_reservasi" value="<?= (int) $res['id'] ?>">
+                                    <input
+                                        type="text"
+                                        name="catatan_keputusan"
+                                        class="form-control form-control-sm"
+                                        placeholder="Catatan keputusan (opsional)..."
+                                    >
+                                    <div class="d-flex gap-1.5 flex-shrink-0">
+                                        <button type="submit" name="status_baru" value="disetujui" class="btn btn-success btn-sm rounded-3 fw-semibold px-3">
                                             Setujui
                                         </button>
-                                    </form>
-
-                                    <form action="jadwal_reservasi.php" method="POST" class="d-inline">
-                                        <input type="hidden" name="aksi" value="ubah_status_reservasi">
-                                        <input type="hidden" name="id_reservasi" value="<?= (int) $res['id'] ?>">
-                                        <input type="hidden" name="status_baru" value="ditolak">
-
-                                        <button type="submit" class="btn btn-outline-danger btn-sm rounded-3 fw-semibold px-3">
+                                        <button type="submit" name="status_baru" value="ditolak" class="btn btn-outline-danger btn-sm rounded-3 fw-semibold px-3">
                                             Tolak
                                         </button>
-                                    </form>
-
-                                <?php endif; ?>
-
-                                <?php if ($bolehBatal): ?>
-                                    <form
-                                        action="jadwal_reservasi.php"
-                                        method="POST"
-                                        class="d-inline"
-                                        onsubmit="return confirm('Batalkan jadwal reservasi ini?');"
-                                    >
-                                        <input type="hidden" name="aksi" value="ubah_status_reservasi">
-                                        <input type="hidden" name="id_reservasi" value="<?= (int) $res['id'] ?>">
-                                        <input type="hidden" name="status_baru" value="dibatalkan">
-
-                                        <button type="submit" class="btn btn-light border btn-sm rounded-3 fw-semibold px-3 text-dark">
-                                            Batalkan
-                                        </button>
-                                    </form>
-                                <?php endif; ?>
-
-                            </div>
+                                    </div>
+                                </form>
+                            <?php endif; ?>
                         </div>
 
                     <?php endforeach; ?>
@@ -840,15 +942,60 @@ require_once __DIR__ . '/layout_header.php';
 </div>
 
 <script>
+const kapasitasByLab = <?= json_encode($kapasitasByLab, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+function sinkronKapasitasLab() {
+    const labId = document.getElementById('idLabTujuan')?.value;
+    const badge = document.getElementById('infoKapasitasLab');
+    const kap = kapasitasByLab[labId] || '-';
+    if (badge) {
+        badge.textContent = 'Kap. ' + kap + ' Peserta';
+    }
+    cekPeringatanKapasitas();
+}
+
+function cekPeringatanKapasitas() {
+    const labId = document.getElementById('idLabTujuan')?.value;
+    const kap = parseInt(kapasitasByLab[labId] || '0', 10);
+    const jml = parseInt(document.getElementById('jumlahPeserta')?.value || '0', 10);
+    const warn = document.getElementById('peringatanKapasitas');
+    if (!warn) return;
+    warn.classList.toggle('d-none', !(kap > 0 && jml > kap));
+}
+
+function isiJudulCepat(teks) {
+    const inp = document.getElementById('judulKegiatan');
+    if (!inp) return;
+    inp.value = teks;
+    inp.focus();
+}
+
+function setSlotJam(mulai, selesai) {
+    const m = document.getElementById('jamMulai');
+    const s = document.getElementById('jamSelesai');
+    if (m) m.value = mulai;
+    if (s) s.value = selesai;
+}
+
 function filterReservasi() {
     const status = (document.getElementById('filterStatusRes')?.value || '').toLowerCase();
+    const labId = (document.getElementById('filterLabRes')?.value || '').trim();
+    const q = (document.getElementById('cariAgendaInput')?.value || '').toLowerCase().trim();
 
     document.querySelectorAll('.res-item').forEach((element) => {
-        element.style.display = (
-            !status || element.getAttribute('data-status') === status
-        ) ? '' : 'none';
+        const stItem = (element.getAttribute('data-status') || '').toLowerCase();
+        const labItem = (element.getAttribute('data-lab') || '').trim();
+        const txtItem = (element.getAttribute('data-search') || '').toLowerCase();
+
+        const cocokStatus = (!status || stItem === status);
+        const cocokLab = (!labId || labItem === labId);
+        const cocokCari = (!q || txtItem.includes(q));
+
+        element.style.display = (cocokStatus && cocokLab && cocokCari) ? '' : 'none';
     });
 }
+
+sinkronKapasitasLab();
 </script>
 
 <?php require_once __DIR__ . '/layout_footer.php'; ?>

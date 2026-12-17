@@ -8,6 +8,11 @@ if (empty($_SESSION['pengguna_id'])) {
     exit;
 }
 
+if (empty($_SESSION['csrf_monitoring_pc'])) {
+    $_SESSION['csrf_monitoring_pc'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['csrf_monitoring_pc'];
+
 $idPengguna = (int) $_SESSION['pengguna_id'];
 $namaPengguna = $_SESSION['nama_lengkap'] ?? 'Budi Santoso, S.Kom';
 $peranAsli = $_SESSION['peran'] ?? 'petugas';
@@ -26,6 +31,13 @@ $inisialPengguna = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $namaPenggu
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi'] ?? '') === 'ubah_status_pc') {
     $labRedirect = (int) ($_POST['lab_id'] ?? 0);
+    $tokenPost = (string) ($_POST['csrf_token'] ?? '');
+
+    if ($tokenPost === '' || !hash_equals($csrfToken, $tokenPost)) {
+        $_SESSION['flash_error'] = 'Token keamanan tidak valid. Silakan muat ulang halaman lalu coba lagi.';
+        header('Location: monitoring_pc.php' . ($labRedirect > 0 ? '?lab=' . $labRedirect : ''));
+        exit;
+    }
 
     if ($kelompokPeran !== 'pengelola') {
         $_SESSION['flash_error'] = 'Hanya Pengelola Lab yang dapat mengubah status operasional unit komputer.';
@@ -134,7 +146,9 @@ $sqlPcLab = "
            p.nama_lengkap AS pengguna_aktif,
            p.nomor_induk AS nim_aktif,
            a.keperluan AS keperluan_aktif,
-           DATE_FORMAT(a.waktu_masuk, '%H:%i') AS jam_masuk_aktif
+           DATE_FORMAT(a.waktu_masuk, '%H:%i') AS jam_masuk_aktif,
+           (SELECT COUNT(*) FROM absensi a2
+            WHERE a2.id_komputer = k.id AND DATE(a2.waktu_masuk) = CURDATE()) AS sesi_hari_ini
     FROM komputer k
     LEFT JOIN absensi a ON a.id_komputer = k.id AND a.status_sesi = 'aktif'
     LEFT JOIN pengguna p ON a.id_pengguna = p.id
@@ -152,10 +166,13 @@ $countTersedia = 0;
 $countDigunakan = 0;
 $countPerbaikan = 0;
 $countRusak = 0;
+$totalSesiHariIniLab = 0;
 
 while ($row = mysqli_fetch_assoc($resPc)) {
     $statusEfektif = !empty($row['id_absensi_aktif']) ? 'dipakai' : $row['status_pc'];
     $row['status_efektif'] = $statusEfektif;
+    $row['sesi_hari_ini'] = (int) ($row['sesi_hari_ini'] ?? 0);
+    $totalSesiHariIniLab += $row['sesi_hari_ini'];
     $daftarPcLab[] = $row;
 
     if ($statusEfektif === 'tersedia') {
@@ -171,12 +188,23 @@ while ($row = mysqli_fetch_assoc($resPc)) {
 
 mysqli_stmt_close($stmtPc);
 
+$totalUnitLab = count($daftarPcLab);
+$persenSiap = $totalUnitLab > 0 ? (int) round(($countTersedia / $totalUnitLab) * 100) : 0;
+
 $qPendingRes = mysqli_query(
     $koneksi,
     "SELECT COUNT(*) AS jml FROM reservasi WHERE status_persetujuan = 'menunggu'"
 );
 $jmlPendingRes = $qPendingRes ? (int) (mysqli_fetch_assoc($qPendingRes)['jml'] ?? 0) : 0;
-$jmlPendingDmg = 2;
+
+$jmlPendingDmg = 0;
+$qCekDmg = mysqli_query($koneksi, "SHOW TABLES LIKE 'kerusakan'");
+if ($qCekDmg && mysqli_num_rows($qCekDmg) > 0) {
+    $qDmg = mysqli_query($koneksi, "SELECT COUNT(*) AS jml FROM kerusakan WHERE status_laporan IN ('menunggu', 'baru', 'diproses')");
+    if ($qDmg) {
+        $jmlPendingDmg = (int) (mysqli_fetch_assoc($qDmg)['jml'] ?? 0);
+    }
+}
 
 /* Pengaturan halaman untuk layout utama */
 $pageTitle = 'Monitoring Komputer — SIM-LAB TI UNWAHAS';
@@ -235,6 +263,29 @@ $extraStyles = <<<'CSS'
     box-shadow: 0 6px 20px -12px rgba(15,23,42,.08);
 }
 
+.pc-stat-strip {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 1rem;
+    padding: 0.9rem 1rem;
+    box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.09);
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 100%;
+}
+
+.pc-stat-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 0.78rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.05rem;
+    flex-shrink: 0;
+}
+
 .lab-tab-btn {
     background: #f8fafc;
     color: #334155;
@@ -260,6 +311,30 @@ $extraStyles = <<<'CSS'
     box-shadow: 0 6px 14px -4px rgba(5,150,105,.38);
 }
 
+.filter-pill-btn {
+    border: 1px solid #e2e8f0;
+    background: #f8fafc;
+    color: #475569;
+    border-radius: 999px;
+    padding: 0.32rem 0.78rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.filter-pill-btn:hover {
+    border-color: #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+}
+
+.filter-pill-btn.active {
+    background: #064e3b;
+    color: #ffffff;
+    border-color: #064e3b;
+}
+
 .pc-card {
     background: #fff;
     border: 1px solid #e2e8f0;
@@ -267,6 +342,8 @@ $extraStyles = <<<'CSS'
     padding: 1.05rem;
     cursor: pointer;
     transition: all .22s ease;
+    text-align: left;
+    width: 100%;
 }
 
 .pc-card:hover {
@@ -293,6 +370,73 @@ $extraStyles = <<<'CSS'
     border-color: #fecaca;
     background: linear-gradient(180deg, #fff 0%, #fff8f8 100%);
 }
+
+.sesi-badge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    color: #475569;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    padding: 0.14rem 0.5rem;
+}
+
+/* Modal Detail PC Mandiri */
+#pcModalOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+#pcModalOverlay.is-open {
+    display: flex !important;
+}
+
+#pcModalCard {
+    width: 100%;
+    max-width: 470px;
+    background: #ffffff;
+    border-radius: 1.15rem;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.32);
+    border: 1px solid #e2e8f0;
+}
+
+#pcModalHeader {
+    background: linear-gradient(120deg, #064e3b 0%, #0f766e 100%);
+    color: #ffffff;
+    padding: 1rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+#pcModalClose {
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    font-size: 1.15rem;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#pcModalClose:hover {
+    background: rgba(255, 255, 255, 0.28);
+}
 CSS;
 
 require_once __DIR__ . '/layout_header.php';
@@ -300,7 +444,7 @@ require_once __DIR__ . '/layout_header.php';
 
 <?php if ($flashSukses !== ''): ?>
     <div class="alert alert-success alert-dismissible fade show rounded-3 anim-reveal mb-3" role="alert">
-        <i class="bi bi-check-circle-fill me-1"></i>
+        <i class="bi bi-check-circle-fill me-2"></i>
         <?= htmlspecialchars($flashSukses) ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
@@ -308,12 +452,57 @@ require_once __DIR__ . '/layout_header.php';
 
 <?php if ($flashError !== ''): ?>
     <div class="alert alert-danger alert-dismissible fade show rounded-3 anim-reveal mb-3" role="alert">
-        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
         <?= htmlspecialchars($flashError) ?>
         <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
     </div>
 <?php endif; ?>
 
+<!-- RINGKASAN UNIT LAB AKTIF -->
+<div class="row g-3 mb-4 anim-reveal">
+    <div class="col-6 col-xl-3">
+        <div class="pc-stat-strip">
+            <span class="pc-stat-icon bg-success-subtle text-success"><i class="bi bi-check2-circle"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size: 0.68rem;">TERSEDIA</small>
+                <span class="fw-bold fs-5 text-dark"><?= $countTersedia ?> <small class="text-muted fw-semibold" style="font-size: 0.74rem;">/ <?= $totalUnitLab ?></small></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="pc-stat-strip">
+            <span class="pc-stat-icon bg-primary-subtle text-primary"><i class="bi bi-person-workspace"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size: 0.68rem;">DIGUNAKAN</small>
+                <span class="fw-bold fs-5 text-dark"><?= $countDigunakan ?></span>
+                <small class="text-muted d-block" style="font-size: 0.7rem;"><?= $totalSesiHariIniLab ?> sesi hari ini</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="pc-stat-strip">
+            <span class="pc-stat-icon bg-warning-subtle text-warning-emphasis"><i class="bi bi-wrench-adjustable"></i></span>
+            <div>
+                <small class="text-muted fw-bold d-block" style="font-size: 0.68rem;">PERBAIKAN &amp; RUSAK</small>
+                <span class="fw-bold fs-5 text-dark"><?= $countPerbaikan + $countRusak ?></span>
+                <small class="text-muted d-block" style="font-size: 0.7rem;"><?= $countPerbaikan ?> perbaikan &bull; <?= $countRusak ?> rusak</small>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-xl-3">
+        <div class="pc-stat-strip flex-column align-items-stretch justify-content-center gap-1.5">
+            <div class="d-flex justify-content-between align-items-center">
+                <small class="text-muted fw-bold" style="font-size: 0.68rem;">KESIAPAN UNIT</small>
+                <span class="badge bg-success-subtle text-success rounded-pill" style="font-size: 0.72rem;"><?= $persenSiap ?>%</span>
+            </div>
+            <div class="progress rounded-pill" style="height: 7px;">
+                <div class="progress-bar bg-success" role="progressbar" style="width: <?= $persenSiap ?>%;"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- PILIHAN LABORATORIUM & INFO RUANGAN -->
 <section class="clean-card p-3 p-md-4 mb-4 anim-reveal">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div class="d-flex flex-wrap gap-2">
@@ -327,25 +516,24 @@ require_once __DIR__ . '/layout_header.php';
             <?php endforeach; ?>
         </div>
 
-        <div class="d-flex flex-wrap gap-2 small">
-            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2">
-                &bull; Tersedia (<?= $countTersedia ?>)
-            </span>
-            <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-2">
-                &bull; Digunakan (<?= $countDigunakan ?>)
-            </span>
-            <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-2">
-                &bull; Perbaikan (<?= $countPerbaikan ?>)
-            </span>
-            <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2">
-                &bull; Rusak (<?= $countRusak ?>)
-            </span>
+        <div class="d-flex flex-wrap align-items-center gap-2 small">
+            <?php if (!empty($labAktifInfo['lokasi'])): ?>
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                    <i class="bi bi-geo-alt-fill text-success me-1"></i><?= htmlspecialchars($labAktifInfo['lokasi']) ?>
+                </span>
+            <?php endif; ?>
+            <?php if (!empty($labAktifInfo['kapasitas'])): ?>
+                <span class="badge bg-light text-dark border rounded-pill px-3 py-2">
+                    <i class="bi bi-people text-primary me-1"></i>Kap. <?= (int) $labAktifInfo['kapasitas'] ?>
+                </span>
+            <?php endif; ?>
         </div>
     </div>
 </section>
 
+<!-- DENAH UNIT KOMPUTER -->
 <section class="clean-card p-4 anim-reveal" style="animation-delay: .06s;">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
         <div>
             <h2 class="h5 fw-bold text-dark mb-1">
                 Denah Unit Komputer &mdash; <?= htmlspecialchars($labAktifInfo['nama_lab'] ?? 'Laboratorium') ?>
@@ -355,20 +543,50 @@ require_once __DIR__ . '/layout_header.php';
             </small>
         </div>
 
-        <div class="d-flex align-items-center gap-2">
-            <input
-                type="text"
-                id="cariPcInput"
-                class="form-control form-control-sm rounded-3"
-                style="width: 190px;"
-                placeholder="Cari PC / pengguna..."
-                onkeyup="filterPc()"
-            >
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <div class="d-flex align-items-center gap-1">
+                <input
+                    type="text"
+                    id="cariPcInput"
+                    class="form-control form-control-sm rounded-3"
+                    style="width: 195px;"
+                    placeholder="Cari PC / pengguna..."
+                    oninput="terapkanFilterPc()"
+                >
+                <button
+                    type="button"
+                    id="btnResetFilterPc"
+                    class="btn btn-light border btn-sm rounded-3 d-none"
+                    onclick="resetFilterPc()"
+                    title="Reset Pencarian & Filter"
+                >
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
             <span class="badge bg-light text-secondary border px-3 py-2 rounded-3 fw-semibold">
                 <i class="bi bi-easel2 me-1 text-success"></i>
                 Meja Dosen / Papan Tulis
             </span>
         </div>
+    </div>
+
+    <!-- FILTER STATUS CEPAT -->
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+        <button type="button" class="filter-pill-btn active" data-filter="semua" onclick="pilihFilterStatus(this, 'semua')">
+            Semua (<?= $totalUnitLab ?>)
+        </button>
+        <button type="button" class="filter-pill-btn" data-filter="tersedia" onclick="pilihFilterStatus(this, 'tersedia')">
+            <span class="text-success">&bull;</span> Tersedia (<?= $countTersedia ?>)
+        </button>
+        <button type="button" class="filter-pill-btn" data-filter="dipakai" onclick="pilihFilterStatus(this, 'dipakai')">
+            <span class="text-primary">&bull;</span> Digunakan (<?= $countDigunakan ?>)
+        </button>
+        <button type="button" class="filter-pill-btn" data-filter="perbaikan" onclick="pilihFilterStatus(this, 'perbaikan')">
+            <span class="text-warning">&bull;</span> Perbaikan (<?= $countPerbaikan ?>)
+        </button>
+        <button type="button" class="filter-pill-btn" data-filter="rusak" onclick="pilihFilterStatus(this, 'rusak')">
+            <span class="text-danger">&bull;</span> Rusak (<?= $countRusak ?>)
+        </button>
     </div>
 
     <?php if (empty($daftarPcLab)): ?>
@@ -421,123 +639,199 @@ require_once __DIR__ . '/layout_header.php';
                     'nim_aktif' => $pc['nim_aktif'] ?? '',
                     'keperluan_aktif' => $pc['keperluan_aktif'] ?? '',
                     'jam_masuk_aktif' => $pc['jam_masuk_aktif'] ?? '',
+                    'sesi_hari_ini' => (int) ($pc['sesi_hari_ini'] ?? 0),
                 ];
                 ?>
 
                 <div
                     class="col-sm-6 col-md-4 col-xl-3 pc-grid-item"
+                    data-status="<?= htmlspecialchars($st) ?>"
                     data-search="<?= htmlspecialchars($searchAttr) ?>"
                 >
-                    <div
+                    <button
+                        type="button"
                         class="pc-card status-<?= htmlspecialchars($st) ?> h-100 d-flex flex-column justify-content-between"
                         onclick='bukaDetailPc(<?= json_encode($dataPc, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>)'
                     >
-                        <div>
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <div class="d-flex align-items-center gap-2">
-                                    <i class="bi bi-pc-display fs-5 <?= $iconColor ?>"></i>
-                                    <span class="fw-bold text-dark"><?= htmlspecialchars($pc['kode_pc']) ?></span>
+                        <div class="w-100">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                                <div class="d-flex align-items-center gap-2 min-w-0">
+                                    <i class="bi bi-pc-display fs-5 <?= $iconColor ?> flex-shrink-0"></i>
+                                    <span class="fw-bold text-dark text-truncate"><?= htmlspecialchars($pc['kode_pc']) ?></span>
                                 </div>
 
-                                <span class="badge <?= $badgeClass ?> rounded-pill px-2 py-1" style="font-size: .72rem;">
+                                <span class="badge <?= $badgeClass ?> rounded-pill px-2.5 py-1 flex-shrink-0" style="font-size: .72rem;">
                                     <?= htmlspecialchars($badgeText) ?>
                                 </span>
                             </div>
 
-                            <div class="fw-semibold small text-dark text-truncate mb-1">
+                            <div class="fw-semibold small text-dark text-truncate mb-2">
                                 <?= htmlspecialchars($subText) ?>
                             </div>
                         </div>
 
-                        <div class="text-muted text-truncate" style="font-size: .76rem;">
-                            <?= htmlspecialchars($pc['spesifikasi'] ?: 'Spesifikasi standar lab TI') ?>
+                        <div class="w-100 pt-2 border-top border-light-subtle">
+                            <div class="text-muted text-truncate mb-1.5" style="font-size: .75rem;">
+                                <?= htmlspecialchars($pc['spesifikasi'] ?: 'Spesifikasi standar lab TI') ?>
+                            </div>
+                            <span class="sesi-badge">
+                                <i class="bi bi-clock me-1"></i><?= (int) ($pc['sesi_hari_ini'] ?? 0) ?> sesi hari ini
+                            </span>
                         </div>
-                    </div>
+                    </button>
                 </div>
             <?php endforeach; ?>
+        </div>
+
+        <div id="pcFilterKosong" class="text-center py-4 text-muted small d-none">
+            <i class="bi bi-search fs-5 d-block mb-1 opacity-50"></i>
+            Tidak ada unit PC yang cocok dengan filter atau kata kunci pencarian.
         </div>
     <?php endif; ?>
 </section>
 
-<div class="modal fade" id="modalDetailPc" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content border-0 rounded-4 shadow-lg">
-            <div class="modal-header border-bottom">
-                <div>
-                    <h5 class="modal-title fw-bold mb-0" id="modalPcJudul">Detail Unit PC</h5>
-                    <small class="text-muted"><?= htmlspecialchars($labAktifInfo['nama_lab'] ?? '') ?></small>
-                </div>
+<!-- MODAL DETAIL PC MANDIRI -->
+<div id="pcModalOverlay" role="dialog" aria-modal="true" onclick="if(event.target===this) tutupDetailPc()">
+    <div id="pcModalCard">
+        <div id="pcModalHeader">
+            <div class="min-w-0">
+                <h5 class="fw-bold mb-0 small text-white text-truncate" id="modalPcJudul">Detail Unit PC</h5>
+                <small class="text-white-50 d-block text-truncate" style="font-size: 0.74rem;"><?= htmlspecialchars($labAktifInfo['nama_lab'] ?? '') ?></small>
+            </div>
+            <button type="button" id="pcModalClose" onclick="tutupDetailPc()" aria-label="Tutup">&times;</button>
+        </div>
 
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <div class="p-4 bg-white">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <div>
+                    <span class="text-muted small fw-semibold d-block">Status Saat Ini</span>
+                    <small id="modalPcSesiHariIni" class="text-muted" style="font-size: 0.72rem;"></small>
+                </div>
+                <span id="modalPcBadge" class="badge rounded-pill px-3 py-1">-</span>
             </div>
 
-            <div class="modal-body p-4">
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <span class="text-muted small fw-semibold">Status Saat Ini</span>
-                    <span id="modalPcBadge" class="badge rounded-pill px-3 py-1">-</span>
-                </div>
+            <div class="p-3 rounded-3 bg-light border mb-3">
+                <small class="text-uppercase text-muted fw-bold d-block mb-1" style="font-size: .68rem;">
+                    Spesifikasi Perangkat
+                </small>
+                <div id="modalPcSpek" class="small fw-semibold text-dark">-</div>
+            </div>
 
-                <div class="p-3 rounded-3 bg-light border mb-3">
-                    <small class="text-uppercase text-muted fw-bold d-block mb-1" style="font-size: .68rem;">
-                        Spesifikasi Perangkat
+            <div id="modalSesiAktifBox" class="p-3 rounded-3 bg-primary-subtle border border-primary-subtle mb-3 d-none">
+                <small class="text-uppercase text-primary fw-bold d-block mb-1" style="font-size: .68rem;">
+                    Sedang Digunakan Oleh
+                </small>
+                <div id="modalPcUser" class="fw-bold small text-dark"></div>
+                <div id="modalPcMeta" class="text-muted" style="font-size: .76rem;"></div>
+            </div>
+
+            <?php if ($kelompokPeran === 'pengelola'): ?>
+                <form action="monitoring_pc.php" method="POST" id="formUbahStatusPc" class="pt-2 border-top">
+                    <input type="hidden" name="aksi" value="ubah_status_pc">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                    <input type="hidden" name="lab_id" value="<?= (int) $labDipilihId ?>">
+                    <input type="hidden" name="id_pc" id="modalIdPcInput" value="">
+
+                    <label for="modalStatusPcSelect" class="form-label small fw-bold text-dark">
+                        Ubah Status Operasional PC
+                    </label>
+
+                    <div class="d-flex gap-2 mb-2">
+                        <select name="status_pc" id="modalStatusPcSelect" class="form-select form-select-sm">
+                            <option value="tersedia">Tersedia (Siap Digunakan)</option>
+                            <option value="perbaikan">Perbaikan (Dalam Maintenance)</option>
+                            <option value="rusak">Rusak (Tidak Dapat Digunakan)</option>
+                        </select>
+
+                        <button type="submit" id="btnSimpanStatusPc" class="btn btn-success btn-sm fw-semibold px-3 rounded-3">
+                            Simpan
+                        </button>
+                    </div>
+
+                    <div class="d-flex flex-wrap gap-1.5 mt-2" id="quickStatusActionRow">
+                        <button type="button" class="btn btn-outline-success btn-sm rounded-pill py-0.5 px-2.5" style="font-size: 0.72rem;" onclick="submitStatusCepat('tersedia')">
+                            Set Tersedia
+                        </button>
+                        <button type="button" class="btn btn-outline-warning btn-sm rounded-pill py-0.5 px-2.5 text-dark" style="font-size: 0.72rem;" onclick="submitStatusCepat('perbaikan')">
+                            Set Perbaikan
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-0.5 px-2.5" style="font-size: 0.72rem;" onclick="submitStatusCepat('rusak')">
+                            Set Rusak
+                        </button>
+                    </div>
+
+                    <small id="catatanStatusAktif" class="text-danger d-none mt-2 d-block" style="font-size: .74rem;">
+                        PC sedang dipakai sesi aktif; selesaikan Check-Out sebelum mengubah status.
                     </small>
-                    <div id="modalPcSpek" class="small fw-semibold text-dark">-</div>
-                </div>
+                </form>
+            <?php endif; ?>
 
-                <div id="modalSesiAktifBox" class="p-3 rounded-3 bg-primary-subtle border border-primary-subtle mb-3 d-none">
-                    <small class="text-uppercase text-primary fw-bold d-block mb-1" style="font-size: .68rem;">
-                        Sedang Digunakan Oleh
-                    </small>
-                    <div id="modalPcUser" class="fw-bold small text-dark"></div>
-                    <div id="modalPcMeta" class="text-muted" style="font-size: .76rem;"></div>
-                </div>
-
-                <?php if ($kelompokPeran === 'pengelola'): ?>
-                    <form action="monitoring_pc.php" method="POST" class="pt-2 border-top">
-                        <input type="hidden" name="aksi" value="ubah_status_pc">
-                        <input type="hidden" name="lab_id" value="<?= (int) $labDipilihId ?>">
-                        <input type="hidden" name="id_pc" id="modalIdPcInput" value="">
-
-                        <label for="modalStatusPcSelect" class="form-label small fw-bold text-dark">
-                            Ubah Status Operasional PC
-                        </label>
-
-                        <div class="d-flex gap-2">
-                            <select name="status_pc" id="modalStatusPcSelect" class="form-select">
-                                <option value="tersedia">Tersedia (Siap Digunakan)</option>
-                                <option value="perbaikan">Perbaikan (Dalam Maintenance)</option>
-                                <option value="rusak">Rusak (Tidak Dapat Digunakan)</option>
-                            </select>
-
-                            <button type="submit" id="btnSimpanStatusPc" class="btn btn-success fw-semibold px-3 rounded-3">
-                                Simpan
-                            </button>
-                        </div>
-
-                        <small id="catatanStatusAktif" class="text-danger d-none mt-1" style="font-size: .74rem;">
-                            PC sedang dipakai sesi aktif; selesaikan Check-Out sebelum mengubah status.
-                        </small>
-                    </form>
-                <?php endif; ?>
+            <div class="mt-3 pt-3 border-top d-flex justify-content-between align-items-center gap-2">
+                <a href="kerusakan.php" class="btn btn-outline-secondary btn-sm rounded-3" style="font-size: 0.76rem;">
+                    <i class="bi bi-tools me-1"></i>Menu Kerusakan<?= $jmlPendingDmg > 0 ? ' (' . $jmlPendingDmg . ')' : '' ?>
+                </a>
+                <button type="button" class="btn btn-light btn-sm border rounded-3 px-3" onclick="tutupDetailPc()">
+                    Tutup
+                </button>
             </div>
         </div>
     </div>
 </div>
 
 <script>
-const bsModalDetail = new bootstrap.Modal(document.getElementById('modalDetailPc'));
+let statusFilterAktif = 'semua';
 
-function filterPc() {
-    const q = (document.getElementById('cariPcInput')?.value || '').toLowerCase().trim();
+function pilihFilterStatus(btn, status) {
+    statusFilterAktif = status;
+    document.querySelectorAll('.filter-pill-btn').forEach((b) => b.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    terapkanFilterPc();
+}
 
+function terapkanFilterPc() {
+    const inputCari = document.getElementById('cariPcInput');
+    const q = (inputCari?.value || '').toLowerCase().trim();
+    const btnReset = document.getElementById('btnResetFilterPc');
+    const emptyBox = document.getElementById('pcFilterKosong');
+
+    if (btnReset) {
+        btnReset.classList.toggle('d-none', !(q !== '' || statusFilterAktif !== 'semua'));
+    }
+
+    let jumlahTampil = 0;
     document.querySelectorAll('.pc-grid-item').forEach((el) => {
-        el.style.display = (!q || (el.getAttribute('data-search') || '').includes(q)) ? '' : 'none';
+        const stItem = (el.getAttribute('data-status') || '').toLowerCase();
+        const txtItem = (el.getAttribute('data-search') || '').toLowerCase();
+        const cocokStatus = (statusFilterAktif === 'semua' || stItem === statusFilterAktif);
+        const cocokCari = (!q || txtItem.includes(q));
+        const tampil = (cocokStatus && cocokCari);
+        el.style.display = tampil ? '' : 'none';
+        if (tampil) jumlahTampil++;
     });
+
+    if (emptyBox) {
+        emptyBox.classList.toggle('d-none', jumlahTampil > 0);
+    }
+}
+
+function resetFilterPc() {
+    const inputCari = document.getElementById('cariPcInput');
+    if (inputCari) inputCari.value = '';
+    statusFilterAktif = 'semua';
+    document.querySelectorAll('.filter-pill-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-filter') === 'semua');
+    });
+    terapkanFilterPc();
 }
 
 function bukaDetailPc(pc) {
     document.getElementById('modalPcJudul').textContent = 'Detail Unit ' + pc.kode_pc;
     document.getElementById('modalPcSpek').textContent = pc.spesifikasi;
+
+    const sesiHariIniEl = document.getElementById('modalPcSesiHariIni');
+    if (sesiHariIniEl) {
+        sesiHariIniEl.textContent = (pc.sesi_hari_ini || 0) + ' sesi tercatat hari ini';
+    }
 
     const badge = document.getElementById('modalPcBadge');
     badge.textContent = pc.badge_text;
@@ -567,6 +861,7 @@ function bukaDetailPc(pc) {
     const idInput = document.getElementById('modalIdPcInput');
     const statusSelect = document.getElementById('modalStatusPcSelect');
     const btnSimpan = document.getElementById('btnSimpanStatusPc');
+    const quickRow = document.getElementById('quickStatusActionRow');
     const catatanAktif = document.getElementById('catatanStatusAktif');
 
     if (idInput && statusSelect && btnSimpan && catatanAktif) {
@@ -575,10 +870,12 @@ function bukaDetailPc(pc) {
         if (pc.status_efektif === 'dipakai') {
             statusSelect.disabled = true;
             btnSimpan.disabled = true;
+            if (quickRow) quickRow.classList.add('d-none');
             catatanAktif.classList.remove('d-none');
         } else {
             statusSelect.disabled = false;
             btnSimpan.disabled = false;
+            if (quickRow) quickRow.classList.remove('d-none');
 
             statusSelect.value = ['tersedia', 'perbaikan', 'rusak'].includes(pc.status_efektif)
                 ? pc.status_efektif
@@ -588,8 +885,33 @@ function bukaDetailPc(pc) {
         }
     }
 
-    bsModalDetail.show();
+    const ov = document.getElementById('pcModalOverlay');
+    if (ov) {
+        if (ov.parentElement !== document.body) {
+            document.body.appendChild(ov);
+        }
+        ov.classList.add('is-open');
+    }
 }
+
+function tutupDetailPc() {
+    const ov = document.getElementById('pcModalOverlay');
+    if (ov) {
+        ov.classList.remove('is-open');
+    }
+}
+
+function submitStatusCepat(statusBaru) {
+    const form = document.getElementById('formUbahStatusPc');
+    const sel = document.getElementById('modalStatusPcSelect');
+    if (!form || !sel || sel.disabled) return;
+    sel.value = statusBaru;
+    form.submit();
+}
+
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') tutupDetailPc();
+});
 </script>
 
 <?php require_once __DIR__ . '/layout_footer.php'; ?>
