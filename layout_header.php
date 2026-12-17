@@ -1,9 +1,12 @@
-
 <?php
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 require_once __DIR__ . '/config/koneksi.php';
+
+if (!isset($_SESSION['notif_dibaca_ids']) || !is_array($_SESSION['notif_dibaca_ids'])) {
+    $_SESSION['notif_dibaca_ids'] = [];
+}
 
 $pageTitle    = $pageTitle ?? 'SIM-LAB TI UNWAHAS';
 $pageHeading  = $pageHeading ?? 'SIM-LAB TI';
@@ -35,11 +38,11 @@ $kelompokPeran = in_array($peranAsli, ['admin', 'petugas', 'asisten'], true)
     : 'pengguna';
 
 $labelPeranTopbar = match ($peranAsli) {
-    'admin' => 'Admin',
+    'admin'   => 'Admin',
     'petugas' => 'Petugas / Laboran',
     'asisten' => 'Asisten Lab',
-    'dosen' => 'Dosen',
-    default => 'Mahasiswa',
+    'dosen'   => 'Dosen',
+    default   => 'Mahasiswa',
 };
 
 $labelKelompokPeran = $kelompokPeran === 'pengelola'
@@ -47,6 +50,156 @@ $labelKelompokPeran = $kelompokPeran === 'pengelola'
     : ucfirst($peranAsli);
 
 $inisialPengguna = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $namaPengguna), 0, 2) ?: 'BS');
+
+// Handle tandai notifikasi sudah dibaca (AJAX JSON / POST)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['aksi_notif'])) {
+    $aksiNotif = $_POST['aksi_notif'];
+    $allIdsPost = [];
+    if (!empty($_POST['semua_id_notif']) && is_array($_POST['semua_id_notif'])) {
+        foreach ($_POST['semua_id_notif'] as $sid) {
+            $cleanId = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $sid);
+            if ($cleanId !== '') {
+                $allIdsPost[] = $cleanId;
+            }
+        }
+    }
+
+    if ($aksiNotif === 'baca_satu') {
+        $nid = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($_POST['id_notif'] ?? ''));
+        if ($nid !== '' && !in_array($nid, $_SESSION['notif_dibaca_ids'], true)) {
+            $_SESSION['notif_dibaca_ids'][] = $nid;
+        }
+    } elseif ($aksiNotif === 'baca_semua') {
+        foreach ($allIdsPost as $aid) {
+            if (!in_array($aid, $_SESSION['notif_dibaca_ids'], true)) {
+                $_SESSION['notif_dibaca_ids'][] = $aid;
+            }
+        }
+    }
+
+    $sisaBelumDibaca = 0;
+    if (!empty($allIdsPost)) {
+        foreach ($allIdsPost as $aid) {
+            if (!in_array($aid, $_SESSION['notif_dibaca_ids'], true)) {
+                $sisaBelumDibaca++;
+            }
+        }
+    }
+
+    if (!empty($_SERVER['HTTP_X_REQUESTED_WITH']) && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest') {
+        header('Content-Type: application/json');
+        echo json_encode([
+            'ok'          => true,
+            'dibaca_ids'  => array_values($_SESSION['notif_dibaca_ids']),
+            'belum_dibaca'=> $sisaBelumDibaca,
+        ]);
+        exit;
+    }
+
+    header('Location: ' . $_SERVER['REQUEST_URI']);
+    exit;
+}
+
+// Handle panggilan teknisi / PC rusak dari tombol header
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['aksi_panggil_teknisi'] ?? '') === 'kirim_panggilan_pc') {
+    $idLabPanggil = (int) ($_POST['id_lab_panggil'] ?? 0);
+    $idPcPanggil  = (int) ($_POST['id_pc_panggil'] ?? 0);
+    $modePanggil  = ($_POST['mode_panggil'] ?? 'rusak') === 'panggil' ? 'panggil' : 'rusak';
+    $catatanPc    = trim($_POST['catatan_pc'] ?? '');
+
+    if ($idLabPanggil > 0 && isset($koneksi) && $koneksi instanceof mysqli) {
+        $pelakuId = $idPengguna > 0 ? $idPengguna : 1;
+        $labelAksi = $modePanggil === 'panggil'
+            ? 'Panggil Teknisi ke PC'
+            : 'PC Rusak / Kendala Darurat';
+        $detailFinal = $catatanPc !== '' ? $catatanPc : ($labelAksi . ' — teknisi diminta segera menuju lokasi.');
+
+        $colsD = [];
+        $qCD = mysqli_query($koneksi, "SHOW COLUMNS FROM laporan_kerusakan");
+        if ($qCD) {
+            while ($rCD = mysqli_fetch_assoc($qCD)) {
+                $colsD[] = $rCD['Field'];
+            }
+        }
+
+        if (!empty($colsD)) {
+            $kolPel  = in_array('id_pelapor', $colsD, true) ? 'id_pelapor' : (in_array('id_pengguna', $colsD, true) ? 'id_pengguna' : '');
+            $kolUrg  = in_array('tingkat_urgensi', $colsD, true) ? 'tingkat_urgensi' : (in_array('urgensi', $colsD, true) ? 'urgensi' : '');
+            $kolDesc = in_array('deskripsi_kendala', $colsD, true) ? 'deskripsi_kendala' : (in_array('deskripsi', $colsD, true) ? 'deskripsi' : '');
+            $kolSt   = in_array('status_perbaikan', $colsD, true) ? 'status_perbaikan' : (in_array('status_laporan', $colsD, true) ? 'status_laporan' : (in_array('status', $colsD, true) ? 'status' : ''));
+
+            $insCols  = ['id_lab'];
+            $insTypes = 'i';
+            $insVals  = [$idLabPanggil];
+
+            if ($kolPel !== '') {
+                $insCols[]  = $kolPel;
+                $insTypes  .= 'i';
+                $insVals[]  = $pelakuId;
+            }
+            if (in_array('id_komputer', $colsD, true)) {
+                $insCols[]  = 'id_komputer';
+                $insTypes  .= 'i';
+                $insVals[]  = $idPcPanggil > 0 ? $idPcPanggil : null;
+            }
+            if ($kolUrg !== '') {
+                $insCols[]  = $kolUrg;
+                $insTypes  .= 's';
+                $insVals[]  = 'tinggi';
+            }
+            if ($kolDesc !== '') {
+                $insCols[]  = $kolDesc;
+                $insTypes  .= 's';
+                $insVals[]  = '[' . strtoupper($modePanggil) . '] ' . $detailFinal;
+            }
+            if ($kolSt !== '') {
+                $insCols[]  = $kolSt;
+                $insTypes  .= 's';
+                $insVals[]  = 'dilaporkan';
+            }
+
+            $ph = implode(', ', array_fill(0, count($insCols), '?'));
+            $stmtD = mysqli_prepare($koneksi, 'INSERT INTO laporan_kerusakan (' . implode(', ', $insCols) . ') VALUES (' . $ph . ')');
+            if ($stmtD) {
+                mysqli_stmt_bind_param($stmtD, $insTypes, ...$insVals);
+                mysqli_stmt_execute($stmtD);
+                mysqli_stmt_close($stmtD);
+            }
+        }
+
+        if ($idPcPanggil > 0) {
+            $statusBaruPc = $modePanggil === 'rusak' ? 'rusak' : 'perbaikan';
+            $stmtPc = mysqli_prepare($koneksi, "UPDATE komputer SET status_pc = ? WHERE id = ?");
+            if ($stmtPc) {
+                mysqli_stmt_bind_param($stmtPc, 'si', $statusBaruPc, $idPcPanggil);
+                mysqli_stmt_execute($stmtPc);
+                mysqli_stmt_close($stmtPc);
+            }
+        }
+
+        $ketLog = $namaPengguna . ' menekan tombol ' . $labelAksi . ' — teknisi menuju lokasi (' . $detailFinal . ').';
+        $idEnt  = $idPcPanggil > 0 ? (string) $idPcPanggil : (string) $idLabPanggil;
+        $stmtLg = mysqli_prepare($koneksi, "INSERT INTO log_aktivitas (id_pelaku, aksi, nama_entitas, id_entitas, keterangan) VALUES (?, 'PANGGIL_TEKNISI', 'komputer', ?, ?)");
+        if ($stmtLg) {
+            mysqli_stmt_bind_param($stmtLg, 'iss', $pelakuId, $idEnt, $ketLog);
+            mysqli_stmt_execute($stmtLg);
+            mysqli_stmt_close($stmtLg);
+        }
+
+        $_SESSION['flash_teknisi_dispatch'] = [
+            'nama'    => $namaPengguna,
+            'aksi'    => $labelAksi,
+            'catatan' => $detailFinal,
+            'waktu'   => date('H:i:s') . ' WIB',
+        ];
+
+        header('Location: ' . $_SERVER['REQUEST_URI']);
+        exit;
+    }
+}
+
+$dispatchInfo = $_SESSION['flash_teknisi_dispatch'] ?? null;
+unset($_SESSION['flash_teknisi_dispatch']);
 
 $jmlPendingRes = 0;
 if (isset($koneksi) && $koneksi instanceof mysqli) {
@@ -76,6 +229,147 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
         }
     }
 }
+
+// Kumpulan semua notifikasi & aktivitas terbaru
+$semuaNotifikasi = [];
+if (isset($koneksi) && $koneksi instanceof mysqli) {
+    $qNotifRes = mysqli_query(
+        $koneksi,
+        "SELECT r.id, p.nama_lengkap, r.judul_kegiatan, l.kode_lab, DATE_FORMAT(COALESCE(r.dibuat_pada, r.waktu_mulai), '%H:%i') AS jam_n
+         FROM reservasi r
+         JOIN pengguna p ON r.id_pengaju = p.id
+         JOIN laboratorium l ON r.id_lab = l.id
+         WHERE r.status_persetujuan = 'menunggu'
+         ORDER BY r.id DESC LIMIT 5"
+    );
+    if ($qNotifRes) {
+        while ($nr = mysqli_fetch_assoc($qNotifRes)) {
+            $semuaNotifikasi[] = [
+                'id'     => 'res_' . (int) $nr['id'],
+                'tipe'   => 'persetujuan',
+                'label_tipe' => 'Permintaan Persetujuan',
+                'ikon'   => 'bi-calendar-check-fill text-warning',
+                'judul'  => $nr['nama_lengkap'] . ' melakukan permintaan persetujuan',
+                'detail' => 'Reservasi "' . $nr['judul_kegiatan'] . '" (' . $nr['kode_lab'] . ')',
+                'jam'    => ($nr['jam_n'] ?: date('H:i')) . ' WIB',
+                'link'   => 'jadwal_reservasi.php',
+            ];
+        }
+    }
+
+    $qNotifAbs = mysqli_query(
+        $koneksi,
+        "SELECT a.id, p.nama_lengkap, p.nomor_induk, l.kode_lab, k.kode_pc, a.status_sesi,
+                DATE_FORMAT(COALESCE(a.waktu_keluar, a.waktu_masuk), '%H:%i') AS jam_n
+         FROM absensi a
+         JOIN pengguna p ON a.id_pengguna = p.id
+         JOIN laboratorium l ON a.id_lab = l.id
+         LEFT JOIN komputer k ON a.id_komputer = k.id
+         ORDER BY a.id DESC LIMIT 6"
+    );
+    if ($qNotifAbs) {
+        while ($na = mysqli_fetch_assoc($qNotifAbs)) {
+            $aksiSesi = ($na['status_sesi'] === 'selesai') ? 'check-out' : 'check-in';
+            $userLabel = !empty($na['nomor_induk']) ? ($na['nama_lengkap'] . ' (' . $na['nomor_induk'] . ')') : $na['nama_lengkap'];
+            $unitInfo = $na['kode_lab'] . (!empty($na['kode_pc']) ? ' • ' . $na['kode_pc'] : '');
+            $semuaNotifikasi[] = [
+                'id'     => 'abs_' . (int) $na['id'],
+                'tipe'   => 'absensi',
+                'label_tipe' => 'Absensi ' . ucfirst($aksiSesi),
+                'ikon'   => 'bi-qr-code-scan text-success',
+                'judul'  => $userLabel . ' melakukan ' . $aksiSesi,
+                'detail' => 'Lokasi: ' . $unitInfo,
+                'jam'    => ($na['jam_n'] ?: date('H:i')) . ' WIB',
+                'link'   => 'absensi.php',
+            ];
+        }
+    }
+
+    $qNotifLog = mysqli_query(
+        $koneksi,
+        "SELECT la.id, la.keterangan, DATE_FORMAT(la.dibuat_pada, '%H:%i') AS jam_n
+         FROM log_aktivitas la
+         ORDER BY la.id DESC LIMIT 6"
+    );
+    if ($qNotifLog) {
+        while ($nl = mysqli_fetch_assoc($qNotifLog)) {
+            $semuaNotifikasi[] = [
+                'id'     => 'log_' . (int) $nl['id'],
+                'tipe'   => 'kendala',
+                'label_tipe' => 'Aktivitas & Teknisi',
+                'ikon'   => 'bi-tools text-danger',
+                'judul'  => 'Update aktivitas & pemanggilan teknisi',
+                'detail' => $nl['keterangan'],
+                'jam'    => ($nl['jam_n'] ?: date('H:i')) . ' WIB',
+                'link'   => 'kerusakan.php',
+            ];
+        }
+    }
+}
+
+if (empty($semuaNotifikasi)) {
+    $semuaNotifikasi = [
+        [
+            'id'         => 'demo_1',
+            'tipe'       => 'persetujuan',
+            'label_tipe' => 'Permintaan Persetujuan',
+            'ikon'       => 'bi-calendar-check-fill text-warning',
+            'judul'      => 'Nadia Putri melakukan permintaan persetujuan',
+            'detail'     => 'Reservasi ruang Lab RPL untuk Praktikum Web',
+            'jam'        => '09:15 WIB',
+            'link'       => 'jadwal_reservasi.php',
+        ],
+        [
+            'id'         => 'demo_2',
+            'tipe'       => 'absensi',
+            'label_tipe' => 'Absensi Check-In',
+            'ikon'       => 'bi-qr-code-scan text-success',
+            'judul'      => 'dimas.pratama melakukan check-in',
+            'detail'     => 'LAB-RPL • PC-03',
+            'jam'        => '09:20 WIB',
+            'link'       => 'absensi.php',
+        ],
+        [
+            'id'         => 'demo_3',
+            'tipe'       => 'kendala',
+            'label_tipe' => 'PC Rusak / Teknisi',
+            'ikon'       => 'bi-tools text-danger',
+            'judul'      => 'PC-09 dilaporkan rusak — teknisi menuju lokasi',
+            'detail'     => 'Area Lab Jaringan Komputer',
+            'jam'        => '09:24 WIB',
+            'link'       => 'kerusakan.php',
+        ],
+    ];
+}
+
+$dibacaIds = $_SESSION['notif_dibaca_ids'];
+$jmlBelumDibaca = 0;
+foreach ($semuaNotifikasi as &$itemN) {
+    $itemN['sudah_dibaca'] = in_array($itemN['id'], $dibacaIds, true);
+    if (!$itemN['sudah_dibaca']) {
+        $jmlBelumDibaca++;
+    }
+}
+unset($itemN);
+
+$notifikasiPreview = array_slice($semuaNotifikasi, 0, 5);
+
+$labPanggilList = [];
+$pcPanggilByLab = [];
+if (isset($koneksi) && $koneksi instanceof mysqli) {
+    $qLP = mysqli_query($koneksi, "SELECT id, kode_lab, nama_lab FROM laboratorium ORDER BY id ASC");
+    if ($qLP) {
+        while ($rLP = mysqli_fetch_assoc($qLP)) {
+            $labPanggilList[] = $rLP;
+        }
+    }
+    $qPP = mysqli_query($koneksi, "SELECT id, id_lab, kode_pc, status_pc FROM komputer ORDER BY kode_pc ASC, id ASC");
+    if ($qPP) {
+        while ($rPP = mysqli_fetch_assoc($qPP)) {
+            $pcPanggilByLab[(int) $rPP['id_lab']][] = $rPP;
+        }
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -96,6 +390,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             --teal-soft: #0f766e;
             --sidebar-bg: #09171c;
             --sidebar-width: 262px;
+            --header-photo: url('assets/img/lab-bg.jpg');
         }
 
         body {
@@ -111,7 +406,9 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             z-index: -1;
             overflow: hidden;
             pointer-events: none;
-            background: linear-gradient(160deg, #f2f7f4 0%, #f7f9f8 55%, #eef4f6 100%);
+            background:
+                linear-gradient(160deg, rgba(242, 247, 244, 0.93) 0%, rgba(247, 249, 248, 0.95) 55%, rgba(238, 244, 246, 0.94) 100%),
+                var(--header-photo) center / cover no-repeat;
         }
 
         .blob {
@@ -158,6 +455,16 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
             70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
             100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        @keyframes techCallPulse {
+            0%, 100% { transform: translateY(0); box-shadow: 0 6px 18px -4px rgba(225, 29, 72, 0.45); }
+            50% { transform: translateY(-1.5px); box-shadow: 0 10px 22px -4px rgba(225, 29, 72, 0.72); }
+        }
+
+        @keyframes techWalkBob {
+            0%, 100% { transform: translateX(0) rotate(0deg); }
+            50% { transform: translateX(2.5px) rotate(-8deg); }
         }
 
         @keyframes floatGentle {
@@ -293,6 +600,8 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             min-height: 100vh;
             display: flex;
             flex-direction: column;
+            position: relative;
+            z-index: 1;
         }
 
         @media (max-width: 991.98px) {
@@ -302,24 +611,31 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
         }
 
         .topbar {
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid #e2e8f0;
-            min-height: 74px;
+            background:
+                linear-gradient(95deg, rgba(6, 24, 21, 0.9) 0%, rgba(10, 36, 33, 0.84) 55%, rgba(7, 20, 26, 0.91) 100%),
+                var(--header-photo) center / cover no-repeat;
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid rgba(52, 211, 153, 0.28);
+            color: #f8fafc;
+            min-height: 76px;
             position: sticky;
             top: 0;
             z-index: 1030;
+            box-shadow: 0 10px 26px -12px rgba(4, 15, 19, 0.42);
         }
 
         .topbar-pill {
             font-size: 0.75rem;
             font-weight: 600;
             border-radius: 999px;
-            padding: 0.38rem 0.78rem;
+            padding: 0.38rem 0.8rem;
             text-decoration: none;
             display: inline-flex;
             align-items: center;
-            gap: 0.35rem;
+            gap: 0.38rem;
+            line-height: 1.2;
+            white-space: nowrap;
+            cursor: pointer;
             transition: all 0.2s ease;
         }
 
@@ -327,21 +643,162 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             transform: translateY(-1px);
         }
 
+        .btn-panggil-teknisi {
+            background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+            color: #ffffff;
+            border: 1px solid rgba(254, 205, 211, 0.48);
+            border-radius: 999px;
+            padding: 0.4rem 0.92rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            line-height: 1.2;
+            white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.42rem;
+            cursor: pointer;
+            position: relative;
+            z-index: 2;
+            animation: techCallPulse 2.1s infinite ease-in-out;
+        }
+
+        .btn-panggil-teknisi:hover {
+            color: #ffffff;
+            background: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+        }
+
+        .btn-panggil-teknisi .tech-anim-icon {
+            display: inline-flex;
+            animation: techWalkBob 0.9s infinite ease-in-out;
+        }
+
         .topbar-role-badge {
-            background: #ecfdf5;
-            color: #047857;
-            border: 1px solid #a7f3d0;
+            background: rgba(16, 185, 129, 0.18);
+            color: #a7f3d0;
+            border: 1px solid rgba(52, 211, 153, 0.35);
             border-radius: 999px;
             padding: 0.38rem 0.85rem;
             font-size: 0.75rem;
             font-weight: 700;
+            line-height: 1.2;
+            white-space: nowrap;
             display: inline-flex;
             align-items: center;
             gap: 0.4rem;
         }
 
-        .clean-card {
+        .notif-dropdown .dropdown-menu {
+            width: 375px;
+            max-width: 94vw;
+            border-radius: 1rem;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.25);
+            padding: 0;
+            overflow: hidden;
+            margin-top: 0.55rem !important;
             background: #ffffff;
+            z-index: 1060;
+        }
+
+        .notif-header {
+            padding: 0.72rem 1rem;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+        }
+
+        .notif-scroll {
+            max-height: 320px;
+            overflow-y: auto;
+        }
+
+        .notif-item-box {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.55rem;
+            padding: 0.72rem 1rem;
+            border-bottom: 1px solid #f1f5f9;
+            background: #ffffff;
+            transition: background 0.15s ease;
+        }
+
+        .notif-item-box.unread {
+            background: #f0fdf4;
+        }
+
+        .notif-item-box:last-child {
+            border-bottom: 0;
+        }
+
+        .notif-item-main {
+            text-decoration: none;
+            color: #1e293b;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.6rem;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+
+        .notif-title {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.3;
+            white-space: normal;
+            word-break: break-word;
+        }
+
+        .notif-sub {
+            font-size: 0.72rem;
+            color: #475569;
+            line-height: 1.35;
+            margin-top: 0.14rem;
+            white-space: normal;
+            word-break: break-word;
+        }
+
+        .notif-time {
+            font-size: 0.67rem;
+            color: #64748b;
+            margin-top: 0.2rem;
+        }
+
+        .btn-mark-read {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #047857;
+            font-size: 0.67rem;
+            font-weight: 700;
+            border-radius: 999px;
+            padding: 0.22rem 0.55rem;
+            white-space: nowrap;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+
+        .btn-mark-read:hover {
+            background: #047857;
+            color: #ffffff;
+            border-color: #047857;
+        }
+
+        .notif-footer-bar {
+            padding: 0.6rem 1rem;
+            background: #f8fafc;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+        }
+
+        .clean-card {
+            background: rgba(255, 255, 255, 0.96);
             border: 1px solid #e2e8f0;
             border-radius: 1.1rem;
             box-shadow: 0 6px 20px -12px rgba(15, 23, 42, 0.08);
@@ -452,35 +909,83 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
     </aside>
 
     <div class="main-wrapper">
-        <header class="topbar px-3 px-lg-4 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <header class="topbar px-3 px-lg-4 py-2 d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
             <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-light border d-lg-none rounded-3" onclick="toggleSidebar()">
+                <button type="button" class="btn btn-outline-light border-opacity-25 d-lg-none rounded-3" onclick="toggleSidebar()">
                     <i class="bi bi-list fs-5"></i>
                 </button>
 
                 <div>
-                    <h1 class="h5 fw-bold mb-0 text-dark" style="font-size: 1.08rem;"><?= htmlspecialchars($pageHeading) ?></h1>
-                    <small class="text-muted d-none d-sm-block" style="font-size: 0.76rem;"><?= htmlspecialchars($pageSubtitle) ?></small>
+                    <h1 class="h5 fw-bold mb-0 text-white" style="font-size: 1.06rem;"><?= htmlspecialchars($pageHeading) ?></h1>
+                    <small class="d-none d-sm-block" style="font-size: 0.74rem; color: rgba(203, 213, 225, 0.88);"><?= htmlspecialchars($pageSubtitle) ?></small>
                 </div>
             </div>
 
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <span class="topbar-pill bg-success-subtle text-success border border-success-subtle">
+                <span class="topbar-pill bg-success bg-opacity-20 text-white border border-success border-opacity-40">
                     <span class="live-dot"></span>
                     <span id="liveClock"><?= date('H:i:s') ?> WIB</span>
                 </span>
+
+                <button type="button" class="btn-panggil-teknisi" onclick="bukaModalDaruratManual()">
+                    <span class="tech-anim-icon"><i class="bi bi-wrench-adjustable-circle-fill"></i></span>
+                    <span>Panggil Teknisi / PC Rusak</span>
+                </button>
+
+                <!-- MENU NOTIFIKASI DENGAN ANGKA REAL, TANDAI DIBACA & LIHAT SEMUA -->
+                <div class="dropdown notif-dropdown">
+                    <button type="button" class="topbar-pill bg-white text-dark border dropdown-toggle" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                        <i class="bi bi-bell-fill text-success"></i>
+                        <span class="d-none d-sm-inline">Notifikasi</span>
+                        <span id="badgeNotifCount" class="badge rounded-pill bg-danger <?= $jmlBelumDibaca > 0 ? '' : 'd-none' ?>" style="font-size: 0.65rem;"><?= $jmlBelumDibaca ?></span>
+                    </button>
+
+                    <div class="dropdown-menu dropdown-menu-end">
+                        <div class="notif-header">
+                            <span class="fw-bold small text-dark"><i class="bi bi-bell-fill text-success me-1"></i> Notifikasi Aktivitas</span>
+                            <button type="button" id="btnTandaiSemuaTopbar" class="btn btn-link btn-sm p-0 text-success fw-bold text-decoration-none" style="font-size: 0.72rem;" onclick="tandaiNotifDibaca('', true)">
+                                Tandai semua dibaca
+                            </button>
+                        </div>
+
+                        <div class="notif-scroll" id="notifPreviewList">
+                            <?php foreach ($notifikasiPreview as $nt): ?>
+                                <?php $nidAttr = htmlspecialchars($nt['id']); ?>
+                                <div class="notif-item-box <?= $nt['sudah_dibaca'] ? '' : 'unread' ?>" data-notif-id="<?= $nidAttr ?>">
+                                    <a href="<?= htmlspecialchars($nt['link']) ?>" class="notif-item-main" onclick="tandaiNotifDibaca('<?= $nidAttr ?>', false, true)">
+                                        <i class="bi <?= htmlspecialchars($nt['ikon']) ?> fs-6 mt-0.5 flex-shrink-0"></i>
+                                        <div class="flex-grow-1">
+                                            <div class="notif-title"><?= htmlspecialchars($nt['judul']) ?></div>
+                                            <div class="notif-sub"><?= htmlspecialchars($nt['detail']) ?></div>
+                                            <div class="notif-time"><?= htmlspecialchars($nt['jam']) ?></div>
+                                        </div>
+                                    </a>
+                                    <?php if (!$nt['sudah_dibaca']): ?>
+                                        <button type="button" class="btn-mark-read" onclick="tandaiNotifDibaca('<?= $nidAttr ?>', false)">
+                                            Dibaca
+                                        </button>
+                                    <?php else: ?>
+                                        <span class="badge bg-light text-muted border" style="font-size: 0.64rem;">Dibaca</span>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="notif-footer-bar">
+                            <span class="text-muted" style="font-size: 0.69rem;">Total: <?= count($semuaNotifikasi) ?> aktivitas</span>
+                            <button type="button" class="btn btn-success btn-sm fw-bold rounded-pill px-3 py-1" style="font-size: 0.72rem;" onclick="bukaModalSemuaNotifikasi()">
+                                Lihat semua notifikasi
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 <a href="<?= $idPengguna > 0 ? 'logout.php' : 'login.php' ?>" class="topbar-pill bg-white text-dark border">
                     <i class="bi bi-box-arrow-in-right"></i>
                     <span><?= $idPengguna > 0 ? 'Keluar' : 'Login' ?></span>
                 </a>
 
-                <a href="master_data.php#sql-db" class="topbar-pill bg-primary-subtle text-primary border border-primary-subtle d-none d-md-inline-flex">
-                    <i class="bi bi-database"></i>
-                    <span>SQL/PHP</span>
-                </a>
-
-                <span class="topbar-role-badge">
+                <span class="topbar-role-badge d-none d-md-inline-flex">
                     <i class="bi bi-shield-check"></i>
                     <span>Peran: <?= htmlspecialchars($labelPeranTopbar) ?></span>
                 </span>
@@ -488,3 +993,27 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
         </header>
 
         <main class="p-3 p-lg-4 flex-grow-1">
+            <?php if ($dispatchInfo): ?>
+                <div class="alert alert-danger border-0 shadow-sm rounded-4 d-flex align-items-center justify-content-between gap-3 mb-4 anim-reveal" role="alert">
+                    <div class="d-flex align-items-center gap-3">
+                        <svg width="46" height="46" viewBox="0 0 56 56" fill="none" class="flex-shrink-0" aria-hidden="true">
+                            <circle cx="28" cy="28" r="24" fill="rgba(225,29,72,0.12)" />
+                            <g>
+                                <animateTransform attributeName="transform" type="translate" values="0,0; 4,-1.5; 0,0" dur="1.1s" repeatCount="indefinite" />
+                                <circle cx="25" cy="16" r="4.5" fill="#be123c" />
+                                <path d="M19 31L25 22L31 31" stroke="#be123c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+                                <path d="M25 22V34L20 42M25 34L31 42" stroke="#9f1239" stroke-width="2.8" stroke-linecap="round" />
+                                <path d="M31 25L38 21" stroke="#e11d48" stroke-width="2.8" stroke-linecap="round" />
+                            </g>
+                        </svg>
+                        <div>
+                            <div class="fw-bold small">Teknisi Menuju Lokasi — <?= htmlspecialchars($dispatchInfo['aksi']) ?></div>
+                            <div class="small">
+                                Dipicu oleh <strong><?= htmlspecialchars($dispatchInfo['nama']) ?></strong> (<?= htmlspecialchars($dispatchInfo['waktu']) ?>):
+                                <?= htmlspecialchars($dispatchInfo['catatan']) ?>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <?php endif; ?>

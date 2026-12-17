@@ -9,7 +9,7 @@ if (empty($_SESSION['pengguna_id'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: dashboard.php');
+    header('Location: index.php');
     exit;
 }
 
@@ -20,7 +20,7 @@ $idAbsensi  = (int) ($_POST['id_absensi'] ?? 0);
 
 if ($idAbsensi <= 0) {
     $_SESSION['flash_error'] = 'Data sesi absensi tidak valid.';
-    header('Location: dashboard.php');
+    header('Location: index.php');
     exit;
 }
 

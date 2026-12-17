@@ -71,5 +71,5 @@ if ($stmtLog) {
     mysqli_stmt_close($stmtLog);
 }
 
-header('Location: dashboard.php');
+header('Location: index.php');
 exit;
