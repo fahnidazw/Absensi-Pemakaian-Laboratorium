@@ -1,14 +1,29 @@
+
 <?php
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
-require_once __DIR__ . '/../config/koneksi.php';
+require_once __DIR__ . '/config/koneksi.php';
 
 $pageTitle    = $pageTitle ?? 'SIM-LAB TI UNWAHAS';
 $pageHeading  = $pageHeading ?? 'SIM-LAB TI';
 $pageSubtitle = $pageSubtitle ?? 'Sistem Informasi Manajemen Laboratorium Teknik Informatika UNWAHAS';
-$activeNav    = $activeNav ?? '';
-$extraStyles  = $extraStyles ?? '';
+
+/* DETEKSI MENU AKTIF */
+$halamanAktif = basename($_SERVER['PHP_SELF'], '.php');
+
+$daftarMenuAktif = [
+    'dashboard'        => 'dashboard',
+    'absensi'          => 'absensi',
+    'monitoring_pc'    => 'monitoring_pc',
+    'jadwal_reservasi' => 'jadwal_reservasi',
+    'riwayat'          => 'riwayat',
+    'kerusakan'        => 'kerusakan',
+    'master_data'      => 'master_data',
+];
+
+$activeNav = $daftarMenuAktif[$halamanAktif] ?? ($activeNav ?? '');
+$extraStyles = $extraStyles ?? '';
 
 $idPengguna         = (int) ($_SESSION['pengguna_id'] ?? 0);
 $nomorIndukPengguna = $_SESSION['nomor_induk'] ?? '-';
@@ -52,6 +67,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
         $kolStL = in_array('status_perbaikan', $colsDmgL, true)
             ? 'status_perbaikan'
             : (in_array('status_laporan', $colsDmgL, true) ? 'status_laporan' : 'status');
+
         if (in_array($kolStL, $colsDmgL, true)) {
             $qDmgBadge = mysqli_query($koneksi, "SELECT COUNT(*) AS jml FROM laporan_kerusakan WHERE {$kolStL} != 'selesai'");
             if ($qDmgBadge) {
@@ -70,6 +86,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
     <style>
         :root {
             --emerald-deep: #064e3b;
@@ -80,12 +97,14 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             --sidebar-bg: #09171c;
             --sidebar-width: 262px;
         }
+
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
             background-color: #f3f6f4;
             color: #1e293b;
             overflow-x: hidden;
         }
+
         .ambient-bg {
             position: fixed;
             inset: 0;
@@ -94,12 +113,14 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             pointer-events: none;
             background: linear-gradient(160deg, #f2f7f4 0%, #f7f9f8 55%, #eef4f6 100%);
         }
+
         .blob {
             position: absolute;
             border-radius: 50%;
             filter: blur(95px);
             opacity: 0.14;
         }
+
         .blob-1 {
             width: 340px;
             height: 340px;
@@ -108,6 +129,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             right: -60px;
             animation: blobDriftA 16s ease-in-out infinite;
         }
+
         .blob-2 {
             width: 300px;
             height: 300px;
@@ -116,35 +138,43 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             left: 22%;
             animation: blobDriftB 18s ease-in-out infinite;
         }
+
         @keyframes blobDriftA {
             0%, 100% { transform: translate(0, 0) scale(1); }
             50% { transform: translate(-22px, 16px) scale(1.05); }
         }
+
         @keyframes blobDriftB {
             0%, 100% { transform: translate(0, 0) scale(1); }
             50% { transform: translate(20px, -16px) scale(1.05); }
         }
+
         @keyframes cardReveal {
             from { opacity: 0; transform: translateY(12px); }
             to { opacity: 1; transform: translateY(0); }
         }
+
         @keyframes livePulse {
             0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45); }
             70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); }
             100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
         }
+
         @keyframes floatGentle {
             0%, 100% { transform: translateY(0px); }
             50% { transform: translateY(-4px); }
         }
+
         @keyframes sidebarPatternDrift {
             0% { transform: translate(0, 0) scale(1); }
             100% { transform: translate(12px, -14px) scale(1.04); }
         }
+
         @keyframes sidebarOrbFloat {
             0%, 100% { transform: translate(0, 0); opacity: 0.7; }
             50% { transform: translate(22px, -18px); opacity: 1; }
         }
+
         @keyframes spinSlow {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
@@ -153,6 +183,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
         .anim-reveal {
             animation: cardReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
         }
+
         .live-dot {
             width: 8px;
             height: 8px;
@@ -161,9 +192,11 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             display: inline-block;
             animation: livePulse 2s infinite;
         }
+
         .float-slow {
             animation: floatGentle 4.2s ease-in-out infinite;
         }
+
         .gear-spin-hover:hover i {
             display: inline-block;
             animation: spinSlow 2.6s linear infinite;
@@ -185,6 +218,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             box-shadow: 8px 0 28px rgba(6, 19, 24, 0.16);
             transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
         }
+
         .sidebar-pattern-bg {
             position: absolute;
             inset: -24px;
@@ -198,6 +232,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             opacity: 0.78;
             animation: sidebarPatternDrift 18s ease-in-out infinite alternate;
         }
+
         .sidebar-glow-orb {
             position: absolute;
             width: 240px;
@@ -211,6 +246,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             pointer-events: none;
             animation: sidebarOrbFloat 9s ease-in-out infinite;
         }
+
         .sidebar-content {
             position: relative;
             z-index: 1;
@@ -219,6 +255,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             justify-content: space-between;
             height: 100%;
         }
+
         .nav-sidebar-link {
             color: #94a3b8;
             padding: 0.66rem 0.92rem;
@@ -232,17 +269,20 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             transition: all 0.22s ease;
             margin-bottom: 0.22rem;
         }
+
         .nav-sidebar-link:hover {
             background: rgba(255, 255, 255, 0.06);
             color: #f1f5f9;
             transform: translateX(4px);
         }
+
         .nav-sidebar-link.active {
             background: linear-gradient(90deg, #047857 0%, #0f766e 100%);
             color: #ffffff;
             font-weight: 600;
             box-shadow: 0 6px 16px -4px rgba(4, 120, 87, 0.45);
         }
+
         .profile-box-dark {
             background: rgba(255, 255, 255, 0.045);
             border: 1px solid rgba(255, 255, 255, 0.08);
@@ -254,6 +294,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             display: flex;
             flex-direction: column;
         }
+
         @media (max-width: 991.98px) {
             .sidebar-wrapper { transform: translateX(-100%); }
             .sidebar-wrapper.show-mobile { transform: translateX(0); }
@@ -269,6 +310,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             top: 0;
             z-index: 1030;
         }
+
         .topbar-pill {
             font-size: 0.75rem;
             font-weight: 600;
@@ -280,9 +322,11 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
             gap: 0.35rem;
             transition: all 0.2s ease;
         }
+
         .topbar-pill:hover {
             transform: translateY(-1px);
         }
+
         .topbar-role-badge {
             background: #ecfdf5;
             color: #047857;
@@ -357,30 +401,36 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
                 </div>
 
                 <nav class="flex-grow-1">
-                    <a href="dashboard.php" class="nav-sidebar-link <?= $activeNav === 'dashboard' ? 'active' : '' ?>">
+                    <a href="index.php" class="nav-sidebar-link <?= $activeNav === 'dashboard' ? 'active' : '' ?>">
                         <span><i class="bi bi-grid-1x2-fill me-2"></i> Dashboard Utama</span>
                     </a>
+
                     <a href="absensi.php" class="nav-sidebar-link <?= $activeNav === 'absensi' ? 'active' : '' ?>">
                         <span><i class="bi bi-qr-code-scan me-2"></i> Absensi Check-In/Out</span>
                     </a>
+
                     <a href="monitoring_pc.php" class="nav-sidebar-link <?= $activeNav === 'monitoring_pc' ? 'active' : '' ?>">
                         <span><i class="bi bi-pc-display me-2"></i> Monitoring Komputer</span>
                     </a>
+
                     <a href="jadwal_reservasi.php" class="nav-sidebar-link <?= $activeNav === 'jadwal_reservasi' ? 'active' : '' ?>">
                         <span><i class="bi bi-calendar-check me-2"></i> Jadwal &amp; Reservasi</span>
                         <?php if ($kelompokPeran === 'pengelola' && $jmlPendingRes > 0 && $activeNav !== 'jadwal_reservasi'): ?>
                             <span class="badge rounded-pill bg-warning text-dark" style="font-size: 0.68rem;"><?= $jmlPendingRes ?></span>
                         <?php endif; ?>
                     </a>
+
                     <a href="riwayat.php" class="nav-sidebar-link <?= $activeNav === 'riwayat' ? 'active' : '' ?>">
                         <span><i class="bi bi-file-earmark-bar-graph me-2"></i> Riwayat &amp; Laporan</span>
                     </a>
+
                     <a href="kerusakan.php" class="nav-sidebar-link gear-spin-hover <?= $activeNav === 'kerusakan' ? 'active' : '' ?>">
                         <span><i class="bi bi-tools me-2"></i> Maintenance Fasilitas</span>
                         <?php if ($jmlPendingDmg > 0): ?>
                             <span class="badge rounded-pill bg-danger" style="font-size: 0.68rem;"><?= $jmlPendingDmg ?></span>
                         <?php endif; ?>
                     </a>
+
                     <?php if ($kelompokPeran === 'pengelola'): ?>
                         <a href="master_data.php" class="nav-sidebar-link <?= $activeNav === 'master_data' ? 'active' : '' ?>">
                             <span><i class="bi bi-database-fill-gear me-2"></i> Master Lab &amp; Pengguna</span>
@@ -393,6 +443,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
                 <a href="index.php" class="btn btn-outline-light btn-sm rounded-3 text-start opacity-85" style="font-size: 0.8rem;">
                     <i class="bi bi-display me-2"></i> Mode Display Pintu Lab
                 </a>
+
                 <a href="master_data.php#sql-db" class="btn btn-dark btn-sm rounded-3 text-start border border-secondary border-opacity-25 text-light opacity-85" style="font-size: 0.8rem;">
                     <i class="bi bi-code-slash me-2 text-info"></i> SQL &amp; PHP (db_absensi_lab)
                 </a>
@@ -406,6 +457,7 @@ if (isset($koneksi) && $koneksi instanceof mysqli) {
                 <button class="btn btn-light border d-lg-none rounded-3" onclick="toggleSidebar()">
                     <i class="bi bi-list fs-5"></i>
                 </button>
+
                 <div>
                     <h1 class="h5 fw-bold mb-0 text-dark" style="font-size: 1.08rem;"><?= htmlspecialchars($pageHeading) ?></h1>
                     <small class="text-muted d-none d-sm-block" style="font-size: 0.76rem;"><?= htmlspecialchars($pageSubtitle) ?></small>

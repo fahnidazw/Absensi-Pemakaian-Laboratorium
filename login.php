@@ -3,7 +3,7 @@ session_start();
 require_once __DIR__ . '/config/koneksi.php';
 
 if (!empty($_SESSION['pengguna_id'])) {
-    header('Location: dashboard.php');
+    header('Location: index.php');
     exit;
 }
 
