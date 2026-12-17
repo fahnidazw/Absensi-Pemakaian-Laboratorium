@@ -147,6 +147,11 @@ unset($_SESSION['flash_error'],$_SESSION['flash_success']);
                     </div>
                 </div>
 
+                <div class="mb-4 form-check">
+                    <input type="checkbox" class="form-check-input" id="ingat_saya" name="ingat_saya" value="1">
+                    <label class="form-check-label small" for="ingat_saya">Ingat saya</label>
+                </div>
+
                 <button type="submit" class="btn btn-emerald w-100 py-2.5 rounded-3 shadow-sm">
                     <i class="bi bi-box-arrow-in-right me-1"></i> Masuk ke Dashboard
                 </button>
