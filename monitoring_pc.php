@@ -209,7 +209,7 @@ if ($qCekDmg && mysqli_num_rows($qCekDmg) > 0) {
 /* Pengaturan halaman untuk layout utama */
 $pageTitle = 'Monitoring Komputer — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Monitoring Komputer';
-$pageSubtitle = 'Pemantauan status real-time unit komputer di setiap laboratorium';
+$pageSubtitle = 'Monitoring real-time unit PC per lab';
 $activeNav = 'monitoring_pc';
 
 $extraStyles = <<<'CSS'

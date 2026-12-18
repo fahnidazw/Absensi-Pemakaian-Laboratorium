@@ -152,7 +152,7 @@ $rataMenitVal = (int) ($dDurasi['rata_menit'] ?? 0);
 /* Pengaturan layout */
 $pageTitle = 'Dashboard Utama — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Dashboard Utama';
-$pageSubtitle = 'Ringkasan kondisi ruangan, pengguna aktif, dan analitik Laboratorium TI UNWAHAS';
+$pageSubtitle = 'Pusat informasi & operasional Lab TI';
 $activeNav = 'dashboard.php';
 
 $extraStyles = <<<'CSS'

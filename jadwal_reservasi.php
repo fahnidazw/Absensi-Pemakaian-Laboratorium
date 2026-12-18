@@ -381,7 +381,7 @@ if ($resReservasi) {
 
 $pageTitle = 'Jadwal & Reservasi — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Jadwal & Reservasi';
-$pageSubtitle = 'Kalender praktikum, pengajuan peminjaman ruangan, dan deteksi bentrok otomatis';
+$pageSubtitle = 'Kalender praktikum & reservasi ruang';
 $activeNav = 'jadwal_reservasi';
 
 $extraStyles = <<<'CSS'

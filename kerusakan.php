@@ -791,7 +791,7 @@ $pintasanTeknisi = [
 
 $pageTitle = 'Maintenance & Panggilan Teknisi — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Maintenance & Panggilan Teknisi';
-$pageSubtitle = 'Pelaporan kendala, pemanggilan teknisi, komentar & pintasan balasan';
+$pageSubtitle = 'Laporan kendala & koordinasi teknisi';
 $activeNav = 'kerusakan';
 
 $extraStyles = <<<'CSS'

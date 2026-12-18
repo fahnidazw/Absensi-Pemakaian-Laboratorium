@@ -387,7 +387,7 @@ if ($qAktif) {
 /* PENGATURAN LAYOUT */
 $pageTitle    = 'Absensi Check-In/Out';
 $pageHeading  = 'Absensi Check-In / Check-Out';
-$pageSubtitle = 'Validasi kehadiran laboratorium via QR Token atau Form Manual dan kelola sesi aktif';
+$pageSubtitle = 'Manajemen kehadiran & sesi aktif lab';
 $activeNav    = 'absensi';
 
 $extraStyles = <<<'CSS'

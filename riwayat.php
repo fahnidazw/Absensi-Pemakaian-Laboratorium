@@ -267,7 +267,7 @@ if (isset($_GET['export']) && $_GET['export'] === 'csv') {
 // Pengaturan layout
 $pageTitle = 'Riwayat & Laporan — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Riwayat & Laporan';
-$pageSubtitle = 'Rekap aktivitas penggunaan laboratorium dan ekspor laporan administrasi';
+$pageSubtitle = 'Arsip penggunaan & laporan berkala';
 $navAktifRiwayat = 'riwayat';
 
 $extraStyles = <<<'CSS'

@@ -406,7 +406,7 @@ try {
 
 $pageTitle = 'Master Lab & Pengguna — SIM-LAB TI UNWAHAS';
 $pageHeading = 'Master Lab & Pengguna';
-$pageSubtitle = 'Pengelolaan data ruangan, unit komputer, dan hak akses akun pengguna';
+$pageSubtitle = 'Manajemen lab, PC, & akun pengguna';
 $activeNav = 'master_data';
 
 $extraStyles = <<<'CSS'
